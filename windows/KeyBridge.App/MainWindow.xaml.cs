@@ -45,7 +45,7 @@ public partial class MainWindow : Window
         {
             var name = titles[i];
             var content = new StackPanel { Orientation = Orientation.Horizontal };
-            content.Children.Add(new TextBlock { Text = glyphs[i], FontFamily = new FontFamily("Segoe Fluent Icons"), FontSize = 17, Foreground = Brushes.White, Width = 31, VerticalAlignment = VerticalAlignment.Center });
+            content.Children.Add(new TextBlock { Text = glyphs[i], FontFamily = new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets"), FontSize = 17, Foreground = Brushes.White, Width = 31, VerticalAlignment = VerticalAlignment.Center });
             content.Children.Add(new TextBlock { Text = name, Foreground = new SolidColorBrush(Color.FromRgb(222, 216, 242)), VerticalAlignment = VerticalAlignment.Center });
             var button = new Button { Content = content, Style = (Style)FindResource("NavButton") };
             AutomationProperties.SetName(button, name);
@@ -155,7 +155,7 @@ public partial class MainWindow : Window
         if (state.Devices.Count == 0)
         {
             var empty = new StackPanel { Margin = new Thickness(0, 24, 0, 18) };
-            empty.Children.Add(new TextBlock { Text = "\uE8EA", FontFamily = new FontFamily("Segoe Fluent Icons"), FontSize = 40, Foreground = Brush("MutedBrush"), HorizontalAlignment = HorizontalAlignment.Center });
+            empty.Children.Add(new TextBlock { Text = "\uE8EA", FontFamily = new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets"), FontSize = 40, Foreground = Brush("MutedBrush"), HorizontalAlignment = HorizontalAlignment.Center });
             empty.Children.Add(new TextBlock { Text = "No phone connected", FontSize = 18, FontWeight = FontWeights.SemiBold, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 14, 0, 4) });
             empty.Children.Add(new TextBlock { Text = "Use a USB data cable, then refresh.", Foreground = Brush("MutedBrush"), HorizontalAlignment = HorizontalAlignment.Center });
             list.Children.Add(empty);
@@ -240,7 +240,7 @@ public partial class MainWindow : Window
         bool online = state.Devices.Any(device => device.State == "device");
         var checks = new (string Name, bool Done, string Detail)[]
         {
-            ("Windows", OperatingSystem.IsWindowsVersionAtLeast(10, 0, 22000) && Environment.Is64BitProcess, "Windows 11 · x64"),
+            ("Windows", OperatingSystem.IsWindowsVersionAtLeast(10, 0, 18362) && Environment.Is64BitProcess, OperatingSystem.IsWindowsVersionAtLeast(10, 0, 22000) ? "Windows 11 · x64" : OperatingSystem.IsWindowsVersionAtLeast(10, 0, 18362) ? "Windows 10 (1903+) · x64" : "Windows 10 (1903+) or Windows 11 · x64 required"),
             ("ADB", File.Exists(_bridge.AdbPath), File.Exists(_bridge.AdbPath) ? "Available" : "Run setup or choose adb.exe in Settings"),
             ("USB/IP driver", state.DriverInstalled && state.DriverSigned, state.DriverInstalled && state.DriverSigned ? "Installed · Windows reports signed" : "Install the driver from KeyBridge setup"),
             ("USB/IP client", state.ClientVerified, state.ClientVerified ? "Signature verified" : "Waiting for a verified usbip.exe"),

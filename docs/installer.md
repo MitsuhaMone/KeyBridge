@@ -1,6 +1,6 @@
 # Windows setup package
 
-The current release is `KeyBridge-0.1.2-Setup-x64.exe`, built from `packaging/KeyBridge.iss`. It targets Windows 11 x64 and installs the companion for the current user. Run setup normally; only the separate driver step needs administrator approval.
+The current release is `KeyBridge-0.1.2-Setup-x64.exe`, built from `packaging/KeyBridge.iss`. It targets Windows 10 (1903 / build 18362 or later) and Windows 11 x64, and installs the companion for the current user. Run setup normally; only the separate driver step needs administrator approval.
 
 ## Installation order
 

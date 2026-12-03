@@ -1,26 +1,19 @@
 name: build-and-test
-on: [push, pull_request]
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+
 permissions:
-  contents: read
+  contents: write
+
 concurrency:
   group: build-${{ github.ref }}
   cancel-in-progress: true
+
 jobs:
-  windows:
-    runs-on: windows-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-dotnet@v4
-        with:
-          dotnet-version: '10.0.x'
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '22'
-      - run: dotnet build KeyBridge.sln -c Release
-      - run: dotnet run --project tests/KeyBridge.Usb.Tests -c Release --no-build
-      - run: dotnet run --project tests/KeyBridge.Core.Tests -c Release --no-build
-      - run: node --test tests/webauthn/helpers.test.mjs
-      - run: node tests/webauthn/server.test.mjs
   android:
     runs-on: ubuntu-latest
     steps:
@@ -32,3 +25,138 @@ jobs:
       - run: chmod +x android/gradlew
       - run: ./gradlew :core:test :app:assembleDebug :app:assembleRelease --no-daemon
         working-directory: android
+      - name: Sign Android release APK
+        shell: bash
+        run: |
+          mkdir -p artifacts/android
+          cp android/app/build/outputs/apk/debug/app-debug.apk artifacts/android/KeyBridge-debug.apk
+          cp packaging/ANDROID.md artifacts/android/README.md
+
+          BUILD_TOOLS_DIR=$(find "$ANDROID_HOME/build-tools" -maxdepth 1 -mindepth 1 -type d | sort -V | tail -n 1)
+          APKSIGNER="$BUILD_TOOLS_DIR/lib/apksigner.jar"
+          AAPT2="$BUILD_TOOLS_DIR/aapt2"
+
+          KEYSTORE_PATH="/tmp/keybridge-release.jks"
+          KEY_ALIAS="keybridge-release"
+          STORE_PASS="keybridge-ci-release"
+          keytool -genkeypair -v \
+            -keystore "$KEYSTORE_PATH" \
+            -alias "$KEY_ALIAS" \
+            -keyalg RSA -keysize 2048 -validity 10000 \
+            -storepass "$STORE_PASS" -keypass "$STORE_PASS" \
+            -dname "CN=KeyBridge Community Build, O=KeyBridge, C=US"
+
+          java -jar "$APKSIGNER" sign \
+            --ks "$KEYSTORE_PATH" \
+            --ks-key-alias "$KEY_ALIAS" \
+            --ks-pass "pass:$STORE_PASS" \
+            --key-pass "pass:$STORE_PASS" \
+            --debuggable-apk-permitted false \
+            --v1-signing-enabled false \
+            --v2-signing-enabled true \
+            --v3-signing-enabled true \
+            --v4-signing-enabled false \
+            --out artifacts/android/KeyBridge-release.apk \
+            android/app/build/outputs/apk/release/app-release-unsigned.apk
+
+          java -jar "$APKSIGNER" verify --verbose --print-certs artifacts/android/KeyBridge-release.apk
+          "$AAPT2" dump badging artifacts/android/KeyBridge-release.apk | head -n 5
+      - uses: actions/upload-artifact@v4
+        with:
+          name: android-apks
+          path: artifacts/android/
+
+  windows:
+    needs: android
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: actions/download-artifact@v4
+        with:
+          name: android-apks
+          path: artifacts/android
+      - run: dotnet build KeyBridge.sln -c Release
+      - run: dotnet run --project tests/KeyBridge.Usb.Tests -c Release --no-build
+      - run: dotnet run --project tests/KeyBridge.Core.Tests -c Release --no-build
+      - run: node --test tests/webauthn/helpers.test.mjs
+      - run: node tests/webauthn/server.test.mjs
+      - name: Install Inno Setup 6.7.3
+        shell: pwsh
+        run: |
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (!(Test-Path -LiteralPath $iscc)) {
+            choco install innosetup --version=6.7.3 -y --no-progress
+          }
+          if (!(Test-Path -LiteralPath $iscc)) {
+            throw "ISCC.exe not found after installation."
+          }
+      - name: Package Windows x64 portable archive
+        shell: pwsh
+        run: |
+          .\scripts\Package.ps1 -SkipAndroid
+      - name: Build all-in-one Windows 10/11 x64 Setup (with usbip-win2 0.9.8.1 driver)
+        shell: pwsh
+        run: |
+          $buildTools = Get-ChildItem "$env:ANDROID_HOME\build-tools" -Directory | Sort-Object Name | Select-Object -Last 1
+          if (-not $buildTools) { throw "Android build-tools not found." }
+          if ($buildTools.Name -ne '36.0.0') {
+            $scriptPath = "scripts\Build-Installer.ps1"
+            (Get-Content -LiteralPath $scriptPath -Raw) -replace 'build-tools\\36\.0\.0', "build-tools\$($buildTools.Name)" | Set-Content -LiteralPath $scriptPath -Encoding UTF8
+          }
+          .\scripts\Build-Installer.ps1 -SkipPackage
+          New-Item -ItemType Directory -Force -Path artifacts\driver | Out-Null
+          Copy-Item -LiteralPath .cache\installer\dependencies\USBip-0.9.8.1-x64.exe -Destination artifacts\driver\USBip-0.9.8.1-x64.exe -Force
+          Get-ChildItem -LiteralPath artifacts -File -Recurse | Where-Object { $_.Extension -in '.zip','.apk','.exe' } | Get-FileHash -Algorithm SHA256 | ForEach-Object { "$($_.Hash)  $($_.Path.Substring((Resolve-Path artifacts).Path.Length + 1))" } | Set-Content -LiteralPath artifacts\SHA256SUMS.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: keybridge-windows10-x64-all-in-one
+          path: |
+            artifacts/releases/0.1.2/KeyBridge-0.1.2-Setup-x64.exe
+            artifacts/KeyBridge-0.1.2-windows-x64.zip
+            artifacts/android/KeyBridge-release.apk
+            artifacts/android/KeyBridge-debug.apk
+            artifacts/driver/USBip-0.9.8.1-x64.exe
+            artifacts/SHA256SUMS.txt
+
+  release:
+    if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/'))
+    needs: [android, windows]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: keybridge-windows10-x64-all-in-one
+          path: release-assets
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v0.1.2-win10
+          name: KeyBridge v0.1.2 (Windows 10 & 11 x64 + Driver + Android APK)
+          body: |
+            Automated build of KeyBridge with Windows 10 x64 (1903 / build 18362+) and Windows 11 x64 support.
+
+            ### Included Assets
+            - **KeyBridge-0.1.2-Setup-x64.exe**: All-in-one Windows 10/11 x64 installer (companion app, .NET runtime, ADB 37.0.1, offline WebAuthn diagnostic, signed Android release APK, and the official signed `usbip-win2 0.9.8.1` driver installer).
+            - **KeyBridge-0.1.2-windows-x64.zip**: Portable Windows 10/11 x64 package.
+            - **USBip-0.9.8.1-x64.exe**: Standalone official signed `usbip-win2 0.9.8.1` x64 driver installer (also bundled inside Setup).
+            - **KeyBridge-release.apk** / **KeyBridge-debug.apk**: Android companion APKs.
+            - **SHA256SUMS.txt**: SHA-256 checksums for all assets.
+          files: |
+            release-assets/**/KeyBridge-0.1.2-Setup-x64.exe
+            release-assets/**/KeyBridge-0.1.2-windows-x64.zip
+            release-assets/**/USBip-0.9.8.1-x64.exe
+            release-assets/**/KeyBridge-release.apk
+            release-assets/**/KeyBridge-debug.apk
+            release-assets/**/SHA256SUMS.txt
+          draft: false
+          prerelease: true

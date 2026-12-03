@@ -30,7 +30,7 @@ The Android release APK is signed with a dedicated KeyBridge release key, with d
 
 | Component | Requirement |
 | --- | --- |
-| PC | Windows 11 on x64 hardware; the kernel driver does not support ARM emulation |
+| PC | Windows 10 (1903 / build 18362 or later) or Windows 11 on x64 hardware; the kernel driver does not support ARM emulation |
 | Phone | Android 11 / API 30 or later, a secure screen lock and a strong biometric |
 | Connection | USB data cable and authorized debugging; already-authorized wireless debugging is an explicit alternative |
 | Windows driver | Signed usbip-win2 client/VHCI driver; administrator approval is required to install it |
